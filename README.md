@@ -11,6 +11,12 @@ healer's policy gate and waits for a person.
 | `agent_kit` | The parts of an agent that know nothing of heals: the `AgentKit.Agent` behaviour, the model connection (`AgentKit.Model.OpenAI`: any OpenAI-compatible server, local or hosted, through req_llm; `AgentKit.Model.Scripted` for tests), and how outside text is fenced as data (`AgentKit.Prompt`) |
 | `heal_agents` | heals' agents on it: read-only tools (Jido actions), the Diagnostician and the Planner, the Runner (shadow and propose modes, off by default), the eval suite and the Legion trial (dev and test only) |
 
+`agent_kit` is on Hex as `heals_agent_kit`: `{:agent_kit, "~> 0.1", hex:
+:heals_agent_kit}`. A tag `agent_kit-vX.Y.Z` publishes it through
+`.github/workflows/release-agent-kit.yml`: built, signed keyless and
+verified, published, and checked against what Hex serves
+([agent_kit/README.md](agent_kit/README.md)).
+
 ## The healer
 
 `heal_agents` depends on the healer from

@@ -1,7 +1,7 @@
 defmodule AgentKit.Model.OpenAI do
   @moduledoc """
-  Any OpenAI-compatible chat server, through req_llm. Options (`config
-  :healer, :agents, model: [...]`):
+  Any OpenAI-compatible chat server, through req_llm. Options (in heals,
+  `config :healer, :agents, model: [...]`):
 
     * `base_url`: default `http://127.0.0.1:11434/v1` (Ollama on this host);
     * `model`: the model id, e.g. `qwen2.5:7b`;

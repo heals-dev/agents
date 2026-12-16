@@ -10,6 +10,10 @@ cd "$(dirname "$0")/.."
 projects=("$@")
 [ ${#projects[@]} -eq 0 ] && projects=(agent_kit heal_agents)
 
+# agent_kit's Hex package carries the licence files: copies of the root's.
+cmp -s LICENSE agent_kit/LICENSE && cmp -s NOTICE agent_kit/NOTICE \
+  || { echo "agent_kit/LICENSE or NOTICE differs from the root's"; exit 1; }
+
 for p in "${projects[@]}"; do
   echo "==> $p"
   (

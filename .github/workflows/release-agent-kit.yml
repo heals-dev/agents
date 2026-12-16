@@ -1,0 +1,122 @@
+name: release-agent-kit
+
+# Publishes agent_kit to Hex as heals_agent_kit for a tag agent_kit-vX.Y.Z
+# (the version in agent_kit/mix.exs), signed and verifiable before anyone
+# can pull it (heals ADR-0015):
+#
+#   1. build the package tarball in the Elixir image CI pins (hex tarballs
+#      are reproducible: the same source gives the same bytes);
+#   2. sign it keyless (the job's GitHub OIDC token -> a Fulcio
+#      certificate, recorded in Rekor) and verify the bundle against this
+#      workflow's identity on this tag and GitHub's OIDC issuer;
+#   3. publish to Hex, then download what Hex serves and stop unless its
+#      checksum is the signed tarball's;
+#   4. attach the tarball and its Sigstore bundle to a GitHub release.
+#
+# Secret: HEX_API_KEY (a Hex key with the api:write permission for the
+# package), used only by the publish step.
+#
+# Verify a published release:
+#   curl -fsSLO https://repo.hex.pm/tarballs/heals_agent_kit-<v>.tar
+#   cosign verify-blob heals_agent_kit-<v>.tar \
+#     --bundle heals_agent_kit-<v>.tar.sigstore.json \
+#     --certificate-identity https://github.com/heals-dev/agents/.github/workflows/release-agent-kit.yml@refs/tags/agent_kit-v<v> \
+#     --certificate-oidc-issuer https://token.actions.githubusercontent.com
+
+on:
+  push:
+    tags: ["agent_kit-v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-agent-kit-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    permissions:
+      # The GitHub release and its assets.
+      contents: write
+      # Keyless signing: the job's OIDC token gets the Fulcio certificate.
+      id-token: write
+    env:
+      # elixir:1.20.5-otp-28, as tools/ci-container.sh pins it.
+      IMAGE: elixir@sha256:f24f6348953c1e7d2df22cf33c8290f1471c759fa081d2f8f7d21e7556d8e396
+      TAG: ${{ github.ref_name }}
+    steps:
+      # Actions are pinned to full commit SHAs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: plan
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^agent_kit-v([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]] || { echo "not a release tag: $TAG"; exit 1; }
+          version="${BASH_REMATCH[1]}"
+          grep -q "@version \"$version\"" agent_kit/mix.exs || { echo "agent_kit/mix.exs is not at $version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tar=heals_agent_kit-$version.tar" >> "$GITHUB_OUTPUT"
+
+      # The checks CI runs, on the tagged commit.
+      - run: tools/ci-container.sh agent_kit
+
+      - name: build
+        env:
+          TAR: ${{ steps.plan.outputs.tar }}
+        run: |
+          set -euo pipefail
+          docker run --rm -e MIX_ENV=prod -e MIX_HOME=/work/.ci/mix -e HEX_HOME=/work/.ci/hex \
+            -v "$PWD:/work" -w /work/agent_kit "$IMAGE" \
+            bash -c 'mix local.hex --force --if-missing >/dev/null && mix deps.get --only prod >/dev/null && mix hex.build -o "/work/$0"' "$TAR"
+          sha256sum "$TAR" | tee "$TAR.sha256"
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: sign and verify
+        env:
+          TAR: ${{ steps.plan.outputs.tar }}
+          IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/release-agent-kit.yml@${{ github.ref }}
+        run: |
+          set -euo pipefail
+          cosign sign-blob --yes --bundle "$TAR.sigstore.json" "$TAR"
+          cosign verify-blob "$TAR" --bundle "$TAR.sigstore.json" \
+            --certificate-identity "$IDENTITY" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+
+      - name: publish
+        env:
+          HEX_API_KEY: ${{ secrets.HEX_API_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "$HEX_API_KEY" ] || { echo "HEX_API_KEY is not set"; exit 1; }
+          docker run --rm -e MIX_ENV=prod -e HEX_API_KEY -e MIX_HOME=/work/.ci/mix -e HEX_HOME=/work/.ci/hex \
+            -v "$PWD:/work" -w /work/agent_kit "$IMAGE" \
+            bash -c 'mix local.hex --force --if-missing >/dev/null && mix hex.publish package --yes'
+
+      - name: Hex serves the signed package
+        env:
+          TAR: ${{ steps.plan.outputs.tar }}
+        run: |
+          set -euo pipefail
+          want="$(cut -d' ' -f1 "$TAR.sha256")"
+          for i in 1 2 3 4 5 6; do
+            curl -fsSL --retry 3 -o served.tar "https://repo.hex.pm/tarballs/$TAR" && break
+            sleep 10
+          done
+          got="$(sha256sum served.tar | cut -d' ' -f1)"
+          echo "signed $want"; echo "served $got"
+          [ "$want" = "$got" ] || { echo "Hex serves a different package than the one signed"; exit 1; }
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAR: ${{ steps.plan.outputs.tar }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" "$TAR" "$TAR.sigstore.json" "$TAR.sha256" \
+            --repo "$GITHUB_REPOSITORY" --title "agent_kit ${TAG#agent_kit-v}" \
+            --notes "heals_agent_kit on Hex: https://hex.pm/packages/heals_agent_kit/${TAG#agent_kit-v}. Verify with cosign verify-blob (agent_kit/README.md)."
