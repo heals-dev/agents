@@ -1,0 +1,56 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Weekly, so a new advisory against a dependency fails CI even without a push.
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.project }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [agent_kit, heal_agents]
+    # For heal_agents: the healer's throwaway Postgres, with the fallback
+    # password of heals-dev/app's apps/healer/config/config.exs.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: heals
+          POSTGRES_PASSWORD: heals-dev-only
+          POSTGRES_DB: heals_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U heals"
+          --health-interval 2s
+          --health-retries 20
+    steps:
+      # Actions are pinned to full commit SHAs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ matrix.project }}/deps
+            ${{ matrix.project }}/_build
+            .ci
+          key: mix-${{ matrix.project }}-${{ hashFiles('tools/ci-container.sh', format('{0}/mix.lock', matrix.project), format('{0}/mix.exs', matrix.project)) }}
+
+      - run: tools/ci-container.sh ${{ matrix.project }}

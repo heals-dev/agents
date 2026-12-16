@@ -1,0 +1,21 @@
+# Build artefacts (every Mix project in the repo)
+_build/
+deps/
+cover/
+doc/
+*.ez
+erl_crash.dump
+.elixir_ls/
+.fetch
+
+# OS / editors
+.DS_Store
+tools/dev/certs/
+.ci/
+tools/dev/keys/
+
+# The heals CLI escript (apps/heals_cli: mix escript.build)
+apps/heals_cli/heals
+
+# Release output (tools/release: SBOMs)
+dist/
