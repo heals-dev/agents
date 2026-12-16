@@ -10,7 +10,8 @@
 
 # Build: elixir:1.20.5-otp-28 (Debian 13, Erlang/OTP 28.5.0.10, OpenSSL 3.5),
 # the image heals-dev/app pins.
-FROM elixir@sha256:f24f6348953c1e7d2df22cf33c8290f1471c759fa081d2f8f7d21e7556d8e396 AS build
+# Docker's official images, from the AWS mirror (same digests, no Docker Hub pull limits).
+FROM public.ecr.aws/docker/library/elixir@sha256:f24f6348953c1e7d2df22cf33c8290f1471c759fa081d2f8f7d21e7556d8e396 AS build
 ENV MIX_ENV=prod LANG=C.UTF-8
 RUN mix local.hex --force && mix local.rebar --force
 WORKDIR /src
@@ -40,7 +41,7 @@ RUN mix compile --warnings-as-errors && mix release healer \
  && mkdir -p /src/deploy && cp /src/heal_agents/deps/healer/deploy/healer/entrypoint.sh /src/heal_agents/deps/healer/deploy/healer/heals.sh /src/deploy/
 
 # Run: as heals-dev/app's healer image.
-FROM debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM public.ecr.aws/docker/library/debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 RUN apt-get update \
  && apt-get install -y --no-install-recommends libssl3t64 libncursesw6 libstdc++6 ca-certificates openssl \
  && rm -rf /var/lib/apt/lists/* \
