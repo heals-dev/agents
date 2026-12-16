@@ -10,7 +10,7 @@ defmodule HealAgents.MixProject do
   # config: one `config :healer, :agents`, one runtime.exs.
 
   # The heals-dev/app commit the agents are built and released against.
-  @app_ref "4b09a29bbabec4eb2fc4dd01624d6fe2ddf3b136"
+  @app_ref "68e8076957ed9a498a8c032ce42ddf4fb747e159"
   def project do
     [
       app: :heal_agents,
